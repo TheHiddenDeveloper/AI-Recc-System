@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+pydantic
+numpy
+pandas
+scikit-learn
+scipy
+redis
+python-multipart
+aiofiles
+python-jose
+passlib
+python-dotenv
+structlog
+prometheus-client
+pydantic_settings

@@ -1,0 +1,7 @@
+# Models Directory
+
+This directory should contain your trained model files.
+
+Place your hybrid_recommender_optimized.npz file here.
+
+The model file should be generated from your notebook training process.
