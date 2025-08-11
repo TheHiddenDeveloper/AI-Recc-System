@@ -2,20 +2,18 @@
 Production Recommender Class
 
 This module contains the production version of the recommendation system
-that would be created from your notebook training process.
-
-Note: In a real deployment, this would be generated from your notebook's 
-ProductionRecommender class and model artifacts.
+that loads and uses your trained hybrid model.
 """
 
 import numpy as np
 from typing import List, Dict, Any, Optional
 import structlog
+from scipy.sparse import csr_matrix
 
 logger = structlog.get_logger()
 
 class ProductionRecommender:
-    """Production-ready recommender with API-like interface"""
+    """Production-ready recommender with your trained model"""
     
     def __init__(self, model_path: str):
         """Initialize with saved model"""
@@ -26,121 +24,218 @@ class ProductionRecommender:
     def _load_model(self):
         """Load the trained model from file"""
         try:
-            # In your actual implementation, this would load the .npz file
-            # For now, we'll create a mock model structure
-            logger.info("Loading mock production model", model_path=self.model_path)
+            logger.info("Loading production model", model_path=self.model_path)
             
-            # Mock model data structure
-            self.model = MockHybridModel()
+            # Load the actual model data
+            data = np.load(self.model_path, allow_pickle=True)
             
-            logger.info("Production model loaded successfully")
+            # Create model object to hold the data
+            self.model = type('HybridModel', (), {})()
+            
+            # Load model components
+            self.model.user_factors = data['user_factors']
+            self.model.item_factors = data['item_factors']
+            self.model.user_bias = data['user_bias']
+            self.model.item_bias = data['item_bias']
+            self.model.global_mean = float(data['global_mean'])
+            
+            # Reconstruct sparse content similarity matrix
+            self.model.content_similarity = csr_matrix(
+                (data['content_similarity_data'], 
+                 data['content_similarity_indices'], 
+                 data['content_similarity_indptr']),
+                shape=tuple(data['content_similarity_shape'])
+            ).toarray()
+            
+            # Load mappings
+            self.model.user_to_idx = data['user_to_idx'].item()
+            self.model.item_to_idx = data['item_to_idx'].item()
+            self.model.content_item_to_idx = data['content_item_to_idx'].item()
+            self.model.idx_to_user = data['idx_to_user'].item()
+            self.model.idx_to_item = data['idx_to_item'].item()
+            
+            # Load parameters
+            self.model.alpha = float(data['alpha'])
+            self.model.n_factors = int(data['n_factors'])
+            
+            logger.info("Production model loaded successfully",
+                       users=len(self.model.user_to_idx),
+                       items=len(self.model.item_to_idx),
+                       factors=self.model.n_factors)
             
         except Exception as e:
             logger.error("Failed to load production model", error=str(e))
             raise
     
+    def _predict_collaborative(self, user_idx: int, item_idx: int) -> float:
+        """Predict rating using collaborative filtering"""
+        if user_idx >= len(self.model.user_factors) or item_idx >= len(self.model.item_factors):
+            return self.model.global_mean
+        
+        # Reconstruct sigma matrix
+        sigma = np.eye(self.model.n_factors)
+        
+        pred = (self.model.global_mean + 
+                self.model.user_bias[user_idx] + 
+                self.model.item_bias[item_idx] + 
+                np.dot(self.model.user_factors[user_idx], 
+                       np.dot(sigma, self.model.item_factors[item_idx])))
+        
+        return np.clip(pred, 1, 5)
+    
+    def _predict_content_based(self, target_item: str, user_items: List[str], user_ratings: List[float]) -> float:
+        """Predict rating using content-based filtering"""
+        if target_item not in self.model.content_item_to_idx:
+            return 3.0
+        
+        target_idx = self.model.content_item_to_idx[target_item]
+        similarities = []
+        ratings = []
+        
+        for item, rating in zip(user_items, user_ratings):
+            if item in self.model.content_item_to_idx:
+                item_idx = self.model.content_item_to_idx[item]
+                sim = self.model.content_similarity[target_idx, item_idx]
+                similarities.append(sim)
+                ratings.append(rating)
+        
+        if not similarities:
+            return 3.0
+        
+        similarities = np.array(similarities)
+        ratings = np.array(ratings)
+        
+        if np.sum(similarities) == 0:
+            return np.mean(ratings)
+        
+        return np.average(ratings, weights=similarities)
+    
     def predict_rating(self, user_id: str, item_id: str, user_history: Optional[Dict] = None) -> float:
-        """Predict single rating"""
+        """Predict single rating using hybrid approach"""
         try:
-            # Mock prediction logic
-            # In your actual implementation, this would use the hybrid_predict function
-            
-            # Simulate different prediction scenarios
-            if user_id.startswith("new_"):
-                # Cold start user
-                return np.clip(np.random.normal(3.0, 0.5), 1.0, 5.0)
-            elif item_id.startswith("popular_"):
-                # Popular item
-                return np.clip(np.random.normal(4.0, 0.3), 1.0, 5.0)
+            # Collaborative filtering prediction
+            if user_id in self.model.user_to_idx and item_id in self.model.item_to_idx:
+                user_idx = self.model.user_to_idx[user_id]
+                item_idx = self.model.item_to_idx[item_id]
+                cf_pred = self._predict_collaborative(user_idx, item_idx)
             else:
-                # Regular prediction
-                return np.clip(np.random.normal(3.5, 0.7), 1.0, 5.0)
-                
+                cf_pred = self.model.global_mean
+            
+            # Content-based prediction
+            if user_history and 'items' in user_history and 'ratings' in user_history:
+                cb_pred = self._predict_content_based(
+                    item_id, 
+                    user_history['items'], 
+                    user_history['ratings']
+                )
+            else:
+                cb_pred = 3.0
+            
+            # Hybrid combination
+            hybrid_pred = self.model.alpha * cf_pred + (1 - self.model.alpha) * cb_pred
+            
+            return float(np.clip(hybrid_pred, 1, 5))
+            
         except Exception as e:
             logger.error("Rating prediction failed", error=str(e))
-            return 3.0  # Default rating
+            return self.model.global_mean
     
     def get_recommendations(self, user_id: str, n_items: int = 10) -> List[str]:
         """Get recommendations for user"""
         try:
-            # Mock recommendation logic
-            # In your actual implementation, this would use get_user_recommendations
+            if user_id not in self.model.user_to_idx:
+                # Cold start: return popular items
+                # This would need to be implemented based on your training data
+                # For now, return a subset of available items
+                all_items = list(self.model.item_to_idx.keys())
+                return all_items[:n_items]
             
-            # Generate mock item IDs
-            if user_id.startswith("new_"):
-                # Cold start - return popular items
-                recommendations = [f"popular_item_{i}" for i in range(1, n_items + 1)]
-            else:
-                # Regular user - mix of different item types
-                recommendations = []
-                for i in range(n_items):
-                    if i < n_items // 2:
-                        recommendations.append(f"personalized_item_{user_id}_{i}")
-                    else:
-                        recommendations.append(f"diverse_item_{i}")
+            user_idx = self.model.user_to_idx[user_id]
             
-            return recommendations[:n_items]
+            # Get all items user hasn't interacted with
+            # This would need user interaction history from your system
+            all_items = list(self.model.item_to_idx.keys())
+            
+            # Predict ratings for all items
+            predictions = []
+            for item_id in all_items:
+                if item_id in self.model.item_to_idx:
+                    item_idx = self.model.item_to_idx[item_id]
+                    pred = self._predict_collaborative(user_idx, item_idx)
+                    predictions.append((item_id, pred))
+            
+            # Sort by predicted rating and return top N
+            predictions.sort(key=lambda x: x[1], reverse=True)
+            return [item_id for item_id, _ in predictions[:n_items]]
             
         except Exception as e:
             logger.error("Recommendation generation failed", error=str(e))
-            return [f"fallback_item_{i}" for i in range(n_items)]
+            # Return fallback recommendations
+            all_items = list(self.model.item_to_idx.keys())
+            return all_items[:n_items]
     
     def get_similar_items(self, item_id: str, n_items: int = 5) -> List[str]:
         """Get similar items based on content"""
         try:
-            # Mock similar items logic
-            # In your actual implementation, this would use content similarity
+            if item_id not in self.model.content_item_to_idx:
+                return []
             
-            similar_items = [f"similar_to_{item_id}_{i}" for i in range(1, n_items + 1)]
-            return similar_items
+            item_idx = self.model.content_item_to_idx[item_id]
+            similarities = self.model.content_similarity[item_idx]
+            
+            # Get top similar items (excluding the item itself)
+            similar_indices = np.argsort(similarities)[::-1][1:n_items+1]
+            
+            # Convert indices back to item IDs
+            idx_to_content_item = {v: k for k, v in self.model.content_item_to_idx.items()}
+            similar_items = [idx_to_content_item[idx] for idx in similar_indices 
+                           if idx in idx_to_content_item]
+            
+            return similar_items[:n_items]
             
         except Exception as e:
             logger.error("Similar items retrieval failed", error=str(e))
-            return [f"fallback_similar_{i}" for i in range(n_items)]
+            return []
     
     def explain_recommendation(self, user_id: str, item_id: str) -> str:
         """Provide explanation for recommendation"""
         try:
-            # Mock explanation logic
-            if user_id.startswith("new_"):
+            if user_id not in self.model.user_to_idx:
                 return f"This item '{item_id}' is recommended because it's popular among users with similar preferences."
-            else:
-                return f"Based on your past interactions, you might like '{item_id}' (predicted rating: {self.predict_rating(user_id, item_id):.1f})."
-                
+            
+            if item_id not in self.model.item_to_idx:
+                return f"This item '{item_id}' is recommended based on content similarity to items you've liked."
+            
+            user_idx = self.model.user_to_idx[user_id]
+            item_idx = self.model.item_to_idx[item_id]
+            
+            cf_score = self._predict_collaborative(user_idx, item_idx)
+            final_score = self.model.alpha * cf_score + (1-self.model.alpha) * 3.0
+            
+            return f"Predicted rating: {final_score:.2f}/5.0. Based on your preferences and similar users' ratings."
+            
         except Exception as e:
             logger.error("Explanation generation failed", error=str(e))
             return "Unable to generate explanation for this recommendation."
     
     def get_model_stats(self) -> Dict[str, Any]:
         """Get model statistics"""
-        return {
-            'total_users': 10000,  # Mock values
-            'total_items': 50000,
-            'global_mean_rating': 3.7,
-            'model_alpha': 0.7,
-            'latent_factors': 30
-        }
-
-class MockHybridModel:
-    """Mock model structure to simulate your trained model"""
-    
-    def __init__(self):
-        # Mock model components that would come from your training
-        self.user_to_idx = {f"user_{i}": i for i in range(1000)}
-        self.item_to_idx = {f"item_{i}": i for i in range(5000)}
-        self.content_item_to_idx = {f"item_{i}": i for i in range(5000)}
-        
-        # Mock parameters
-        self.alpha = 0.7
-        self.global_mean = 3.7
-        self.n_factors = 30
-        
-        # Mock matrices (in production these would be loaded from .npz file)
-        n_users = len(self.user_to_idx)
-        n_items = len(self.item_to_idx)
-        
-        self.user_factors = np.random.normal(0, 0.1, (n_users, self.n_factors))
-        self.item_factors = np.random.normal(0, 0.1, (n_items, self.n_factors))
-        self.user_bias = np.random.normal(0, 0.1, n_users)
-        self.item_bias = np.random.normal(0, 0.1, n_items)
-        self.content_similarity = np.random.uniform(0, 1, (n_items, n_items))
+        try:
+            return {
+                'total_users': len(self.model.user_to_idx),
+                'total_items': len(self.model.item_to_idx),
+                'global_mean_rating': float(self.model.global_mean),
+                'model_alpha': float(self.model.alpha),
+                'latent_factors': int(self.model.n_factors),
+                'content_items': len(self.model.content_item_to_idx)
+            }
+        except Exception as e:
+            logger.error("Failed to get model stats", error=str(e))
+            return {
+                'total_users': 0,
+                'total_items': 0,
+                'global_mean_rating': 0.0,
+                'model_alpha': 0.0,
+                'latent_factors': 0,
+                'content_items': 0
+            }

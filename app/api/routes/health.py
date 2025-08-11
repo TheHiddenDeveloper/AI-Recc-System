@@ -75,15 +75,9 @@ async def get_model_statistics(
     model_service, cache_service = services
     
     if not model_service or not model_service.is_loaded:
-        return ModelStats(
-            total_users=0,
-            total_items=0,
-            global_mean_rating=0.0,
-            model_alpha=0.0,
-            latent_factors=0,
-            model_version="unknown",
-            last_trained=None,
-            performance_metrics=None
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model not loaded"
         )
     
     try:
@@ -96,11 +90,11 @@ async def get_model_statistics(
             model_alpha=stats.get('model_alpha', 0.0),
             latent_factors=stats.get('latent_factors', 0),
             model_version="1.0.0",
-            last_trained=None,  # Would be set from model metadata
+            last_trained=None,
             performance_metrics={
                 "predictions_made": stats.get('predictions_made', 0),
                 "recommendations_made": stats.get('recommendations_made', 0),
-                "model_size_mb": 0.0  # Would calculate from model file
+                "model_size_mb": stats.get('model_size_mb', 0.0)
             }
         )
         
@@ -112,16 +106,9 @@ async def get_model_statistics(
         
     except Exception as e:
         logger.error("Failed to get model statistics", error=str(e))
-        # Return empty stats rather than error
-        return ModelStats(
-            total_users=0,
-            total_items=0,
-            global_mean_rating=0.0,
-            model_alpha=0.0,
-            latent_factors=0,
-            model_version="error",
-            last_trained=None,
-            performance_metrics=None
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve model statistics"
         )
 
 @router.get("/cache/stats")

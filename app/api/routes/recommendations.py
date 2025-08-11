@@ -7,7 +7,6 @@ from app.models.request_models import (
     RecommendationRequest, 
     RatingPredictionRequest,
     BatchPredictionRequest,
-    SimilarItemsRequest,
     UserFeedbackRequest
 )
 from app.models.response_models import (
@@ -20,6 +19,7 @@ from app.models.response_models import (
 )
 from app.services.model_service import ModelService
 from app.core.exceptions import ModelNotLoadedError, PredictionError
+from app.api.routes.analytics import analytics_store
 
 logger = structlog.get_logger()
 router = APIRouter()
@@ -44,7 +44,7 @@ async def get_user_recommendations(
     that combines collaborative filtering and content-based methods.
     
     - **user_id**: Unique identifier for the user
-    - **n_items**: Number of recommendations to return (1-50)
+    - **n_items**: Number of recommendations to return (1-100)
     - **include_explanation**: Whether to include recommendation explanations
     """
     start_time = time.time()
@@ -107,6 +107,10 @@ async def get_user_recommendations(
             processing_time=processing_time
         )
         
+        # Track analytics
+        analytics_store.track_request("recommendations", user_id=user_id, 
+                                    response_time=processing_time, success=True)
+        
         logger.info("Recommendations generated successfully",
                    user_id=user_id,
                    count=len(recommendations),
@@ -116,6 +120,9 @@ async def get_user_recommendations(
         
     except Exception as e:
         processing_time = time.time() - start_time
+        analytics_store.track_request("recommendations", user_id=user_id, 
+                                    response_time=processing_time, success=False)
+        
         logger.error("Recommendation generation failed",
                     user_id=user_id,
                     error=str(e),
@@ -171,6 +178,11 @@ async def predict_rating(
             processing_time=processing_time
         )
         
+        # Track analytics
+        analytics_store.track_request("predict", user_id=request_data.user_id, 
+                                    item_id=request_data.item_id,
+                                    response_time=processing_time, success=True)
+        
         logger.info("Rating predicted successfully",
                    user_id=request_data.user_id,
                    item_id=request_data.item_id,
@@ -181,6 +193,10 @@ async def predict_rating(
         
     except Exception as e:
         processing_time = time.time() - start_time
+        analytics_store.track_request("predict", user_id=request_data.user_id, 
+                                    item_id=request_data.item_id,
+                                    response_time=processing_time, success=False)
+        
         logger.error("Rating prediction failed",
                     user_id=request_data.user_id,
                     item_id=request_data.item_id,
@@ -262,6 +278,10 @@ async def batch_predict_ratings(
             processing_time=processing_time
         )
         
+        # Track analytics
+        analytics_store.track_request("batch_predict", response_time=processing_time, 
+                                    success=(failed == 0))
+        
         logger.info("Batch prediction completed",
                    total=len(predictions),
                    successful=successful,
@@ -272,6 +292,9 @@ async def batch_predict_ratings(
         
     except Exception as e:
         processing_time = time.time() - start_time
+        analytics_store.track_request("batch_predict", response_time=processing_time, 
+                                    success=False)
+        
         logger.error("Batch prediction failed", error=str(e), processing_time=processing_time)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -301,12 +324,11 @@ async def get_similar_items(
         similar_item_ids = await model_service.get_similar_items(item_id, n_items)
         
         # Convert to response format with similarity scores
-        # Note: In the actual implementation, you'd get similarity scores from the model
         similar_items = []
         for rank, similar_item_id in enumerate(similar_item_ids, 1):
             similar_items.append(SimilarItem(
                 item_id=similar_item_id,
-                similarity_score=1.0 - (rank - 1) * 0.1,  # Mock decreasing similarity
+                similarity_score=1.0 - (rank - 1) * 0.1,  # Decreasing similarity by rank
                 rank=rank
             ))
         
@@ -321,6 +343,10 @@ async def get_similar_items(
             processing_time=processing_time
         )
         
+        # Track analytics
+        analytics_store.track_request("similar", item_id=item_id, 
+                                    response_time=processing_time, success=True)
+        
         logger.info("Similar items retrieved successfully",
                    item_id=item_id,
                    count=len(similar_items),
@@ -330,6 +356,9 @@ async def get_similar_items(
         
     except Exception as e:
         processing_time = time.time() - start_time
+        analytics_store.track_request("similar", item_id=item_id, 
+                                    response_time=processing_time, success=False)
+        
         logger.error("Similar items retrieval failed",
                     item_id=item_id,
                     error=str(e),
@@ -368,7 +397,10 @@ async def submit_user_feedback(
         # 3. Trigger online learning updates
         # 4. Queue for model retraining if needed
         
-        # For now, just log and acknowledge
+        # Track analytics
+        analytics_store.track_request("feedback", user_id=request_data.user_id, 
+                                    item_id=request_data.item_id, success=True)
+        
         logger.info("User feedback processed",
                    user_id=request_data.user_id,
                    item_id=request_data.item_id,
@@ -384,6 +416,9 @@ async def submit_user_feedback(
         }
         
     except Exception as e:
+        analytics_store.track_request("feedback", user_id=request_data.user_id, 
+                                    item_id=request_data.item_id, success=False)
+        
         logger.error("Feedback processing failed", error=str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

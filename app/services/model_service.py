@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.core.exceptions import ModelNotLoadedError, PredictionError, UserNotFoundError, ItemNotFoundError
 from app.services.cache_service import CacheService
+from app.ml.production_recommender import ProductionRecommender
 
 logger = structlog.get_logger()
 
@@ -16,7 +17,7 @@ class ModelService:
     def __init__(self, model_path: str, cache_service: Optional[CacheService] = None):
         self.model_path = model_path
         self.cache_service = cache_service
-        self.model = None
+        self.model: Optional[ProductionRecommender] = None
         self.is_loaded = False
         self.load_time = None
         self.prediction_count = 0
@@ -30,10 +31,6 @@ class ModelService:
             if not Path(self.model_path).exists():
                 raise FileNotFoundError(f"Model file not found: {self.model_path}")
             
-            # Import the ProductionRecommender class (assuming it's available)
-            # In a real deployment, you'd have the model class available
-            from app.ml.production_recommender import ProductionRecommender
-            
             # Load model in a thread pool to avoid blocking
             loop = asyncio.get_event_loop()
             self.model = await loop.run_in_executor(
@@ -43,8 +40,8 @@ class ModelService:
             self.is_loaded = True
             self.load_time = time.time()
             
-            logger.info("Model loaded successfully", 
-                       model_stats=self.model.get_model_stats())
+            stats = self.model.get_model_stats()
+            logger.info("Model loaded successfully", **stats)
             
         except Exception as e:
             logger.error("Failed to load model", error=str(e))
@@ -195,10 +192,6 @@ class ModelService:
         self._check_model_loaded()
         
         try:
-            # Check if item exists
-            if item_id not in self.model.model.content_item_to_idx:
-                raise ItemNotFoundError(item_id)
-            
             # Check cache first
             cache_key = f"similar:{item_id}:{n_items}"
             if self.cache_service:
@@ -230,8 +223,6 @@ class ModelService:
             
             return similar_items
             
-        except ItemNotFoundError:
-            raise
         except Exception as e:
             logger.error("Similar items retrieval failed",
                         item_id=item_id,

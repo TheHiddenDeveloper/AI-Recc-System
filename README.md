@@ -1,22 +1,22 @@
 # AI Recommendation System API
 
-A production-ready FastAPI backend for serving hybrid recommendation system predictions based on your trained model.
+A production-ready FastAPI backend for serving hybrid recommendation system predictions using your trained model from the notebook.
 
 ## 🚀 Features
 
-- **Hybrid Recommendations**: Combines collaborative filtering and content-based approaches
+- **Hybrid Recommendations**: Uses your trained model combining collaborative filtering and content-based approaches
 - **Real-time Predictions**: Fast rating predictions for user-item pairs
 - **Batch Processing**: Efficient batch prediction capabilities
 - **Similar Items**: Content-based item similarity recommendations
 - **Caching Layer**: Redis caching for improved performance
 - **Comprehensive Monitoring**: Health checks, analytics, and performance metrics
-- **Production Ready**: Docker support, logging, error handling
+- **Production Ready**: Optimized for your trained model with Docker support, logging, error handling
 
 ## 📋 Prerequisites
 
 - Python 3.9+
 - Redis (for caching)
-- Your trained model file (`hybrid_recommender_optimized.npz`)
+- Your trained model file (`hybrid_recommender_optimized.npz`) from the notebook
 
 ## 🛠️ Installation
 
@@ -30,7 +30,7 @@ cd ai-recommendation-api
 
 2. **Place your trained model**:
 ```bash
-# Copy your trained model to the models directory
+# Copy your trained model from the notebook to the models directory
 cp /path/to/your/hybrid_recommender_optimized.npz ./models/
 ```
 
@@ -80,7 +80,7 @@ Once running, visit:
 
 #### Get User Recommendations
 ```http
-POST /api/v1/recommendations/{user_id}
+POST /api/v1/recommendations/user123
 Content-Type: application/json
 
 {
@@ -106,7 +106,7 @@ Content-Type: application/json
 
 #### Get Similar Items
 ```http
-GET /api/v1/similar/{item_id}?n_items=5
+GET /api/v1/similar/B001E4KFG0?n_items=5
 ```
 
 #### Batch Predictions
@@ -153,7 +153,7 @@ DEBUG=false
 
 # Model Configuration
 MODEL_PATH=models/hybrid_recommender_optimized.npz
-MAX_RECOMMENDATIONS=50
+MAX_RECOMMENDATIONS=100
 DEFAULT_RECOMMENDATIONS=10
 
 # Redis Cache
@@ -161,7 +161,7 @@ REDIS_URL=redis://localhost:6379
 CACHE_TTL=3600
 
 # Performance
-MAX_BATCH_SIZE=100
+MAX_BATCH_SIZE=1000
 REQUEST_TIMEOUT=30
 ```
 
@@ -190,7 +190,7 @@ app/
 
 ## 🔄 Integration with Your Notebook
 
-To use your trained model:
+Your trained model is automatically integrated:
 
 1. **Export your model**: Your notebook already saves the model as `hybrid_recommender_optimized.npz`
 
@@ -199,9 +199,7 @@ To use your trained model:
 cp /path/to/your/hybrid_recommender_optimized.npz ./models/
 ```
 
-3. **Update production class**: Replace the mock `ProductionRecommender` in `app/ml/production_recommender.py` with your actual implementation
-
-4. **Update model loading**: Ensure the model loading code matches your notebook's `load_trained_model` function
+3. **Start the API**: The production class automatically loads your model with all trained parameters
 
 ## 📊 Monitoring and Analytics
 
@@ -224,7 +222,7 @@ The API provides comprehensive monitoring:
 
 ### Security
 
-- Set `API_KEY` for authentication
+- Set `API_KEY` for authentication (optional)
 - Configure `CORS_ORIGINS` appropriately
 - Use HTTPS in production
 - Implement rate limiting
@@ -233,7 +231,7 @@ The API provides comprehensive monitoring:
 
 - **Horizontal scaling**: Run multiple API instances
 - **Database integration**: Store user interactions and feedback
-- **Model updates**: Implement periodic model retraining
+- **Model updates**: Retrain your notebook model and replace the .npz file
 - **Monitoring**: Use APM tools for production monitoring
 
 ## 🤝 API Usage Examples
@@ -244,7 +242,7 @@ import requests
 
 # Get recommendations
 response = requests.post(
-    "http://localhost:8000/api/v1/recommendations/user123",
+    "http://localhost:8000/api/v1/recommendations/A1RSDE90N6RSZF",
     json={"n_items": 5, "include_explanation": True}
 )
 recommendations = response.json()
@@ -253,8 +251,8 @@ recommendations = response.json()
 response = requests.post(
     "http://localhost:8000/api/v1/predict",
     json={
-        "user_id": "user123",
-        "item_id": "item456"
+        "user_id": "A1RSDE90N6RSZF",
+        "item_id": "B001E4KFG0"
     }
 )
 prediction = response.json()
@@ -263,7 +261,7 @@ prediction = response.json()
 ### JavaScript Client Example
 ```javascript
 // Get recommendations
-const response = await fetch('/api/v1/recommendations/user123', {
+const response = await fetch('/api/v1/recommendations/A1RSDE90N6RSZF', {
   method: 'POST',
   headers: {'Content-Type': 'application/json'},
   body: JSON.stringify({n_items: 5, include_explanation: true})
@@ -273,11 +271,10 @@ const recommendations = await response.json();
 
 ## 📈 Next Steps
 
-1. **Model Integration**: Replace mock model with your trained model
-2. **Database Integration**: Add persistent storage for interactions
-3. **Real-time Learning**: Implement online learning capabilities
-4. **A/B Testing**: Add experimentation framework
-5. **Advanced Features**: Add contextual recommendations, multi-armed bandits
+1. **Database Integration**: Add persistent storage for user interactions
+2. **Real-time Learning**: Implement online learning capabilities  
+3. **A/B Testing**: Add experimentation framework
+4. **Advanced Features**: Add contextual recommendations, multi-armed bandits
 
 ## 🐛 Troubleshooting
 
@@ -285,7 +282,7 @@ const recommendations = await response.json();
 
 1. **Model not loading**: Check model file path and format
 2. **Redis connection**: Ensure Redis is running and accessible
-3. **Performance issues**: Enable caching and use batch endpoints
+3. **Performance issues**: Ensure Redis caching is enabled and use batch endpoints
 4. **Memory usage**: Monitor model size and request patterns
 
 ### Logs

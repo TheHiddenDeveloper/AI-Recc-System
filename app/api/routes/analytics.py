@@ -8,16 +8,42 @@ from app.models.response_models import AnalyticsDashboard
 logger = structlog.get_logger()
 router = APIRouter()
 
-# In production, these would come from a proper analytics database
-_analytics_data = {
-    "total_requests": 0,
-    "total_recommendations": 0,
-    "total_predictions": 0,
-    "response_times": [],
-    "user_requests": {},
-    "item_requests": {},
-    "errors": 0
-}
+# Analytics data - in production this would come from a proper analytics database
+class AnalyticsStore:
+    def __init__(self):
+        self.total_requests = 0
+        self.total_recommendations = 0
+        self.total_predictions = 0
+        self.response_times = []
+        self.user_requests = {}
+        self.item_requests = {}
+        self.errors = 0
+    
+    def track_request(self, endpoint: str, user_id: str = None, item_id: str = None, 
+                     response_time: float = 0.0, success: bool = True):
+        """Track request analytics"""
+        self.total_requests += 1
+        self.response_times.append(response_time)
+        
+        if endpoint == "recommendations":
+            self.total_recommendations += 1
+        elif endpoint == "predict":
+            self.total_predictions += 1
+        
+        if user_id:
+            self.user_requests[user_id] = self.user_requests.get(user_id, 0) + 1
+        
+        if item_id:
+            self.item_requests[item_id] = self.item_requests.get(item_id, 0) + 1
+        
+        if not success:
+            self.errors += 1
+        
+        # Keep only last 1000 response times for memory efficiency
+        if len(self.response_times) > 1000:
+            self.response_times = self.response_times[-1000:]
+
+analytics_store = AnalyticsStore()
 
 def get_services(request: Request):
     """Get services from app state"""
@@ -52,18 +78,18 @@ async def get_analytics_dashboard(services = Depends(get_services)):
         
         # Calculate metrics
         avg_response_time = (
-            sum(_analytics_data["response_times"]) / len(_analytics_data["response_times"])
-            if _analytics_data["response_times"] else 0.0
+            sum(analytics_store.response_times) / len(analytics_store.response_times)
+            if analytics_store.response_times else 0.0
         )
         
-        total_requests = _analytics_data["total_requests"]
-        error_rate = _analytics_data["errors"] / total_requests if total_requests > 0 else 0.0
+        total_requests = analytics_store.total_requests
+        error_rate = analytics_store.errors / total_requests if total_requests > 0 else 0.0
         
         # Get top users and items
         top_users = [
             {"user_id": user_id, "request_count": count}
             for user_id, count in sorted(
-                _analytics_data["user_requests"].items(), 
+                analytics_store.user_requests.items(), 
                 key=lambda x: x[1], 
                 reverse=True
             )[:10]
@@ -72,7 +98,7 @@ async def get_analytics_dashboard(services = Depends(get_services)):
         top_items = [
             {"item_id": item_id, "request_count": count}
             for item_id, count in sorted(
-                _analytics_data["item_requests"].items(),
+                analytics_store.item_requests.items(),
                 key=lambda x: x[1],
                 reverse=True
             )[:10]
@@ -125,7 +151,15 @@ async def get_raw_metrics():
     try:
         return {
             "success": True,
-            "data": _analytics_data,
+            "data": {
+                "total_requests": analytics_store.total_requests,
+                "total_recommendations": analytics_store.total_recommendations,
+                "total_predictions": analytics_store.total_predictions,
+                "response_times": analytics_store.response_times[-100:],  # Last 100 for API response
+                "user_requests": dict(list(analytics_store.user_requests.items())[:50]),  # Top 50
+                "item_requests": dict(list(analytics_store.item_requests.items())[:50]),  # Top 50
+                "errors": analytics_store.errors
+            },
             "timestamp": datetime.utcnow().isoformat()
         }
     except Exception as e:
@@ -135,39 +169,3 @@ async def get_raw_metrics():
             "error": str(e),
             "timestamp": datetime.utcnow().isoformat()
         }
-
-# Utility function to track analytics (would be called from middleware)
-def track_request(
-    endpoint: str,
-    user_id: str = None,
-    item_id: str = None,
-    response_time: float = 0.0,
-    success: bool = True
-):
-    """Track request analytics"""
-    global _analytics_data
-    
-    _analytics_data["total_requests"] += 1
-    _analytics_data["response_times"].append(response_time)
-    
-    if endpoint == "recommendations":
-        _analytics_data["total_recommendations"] += 1
-    elif endpoint == "predict":
-        _analytics_data["total_predictions"] += 1
-    
-    if user_id:
-        _analytics_data["user_requests"][user_id] = (
-            _analytics_data["user_requests"].get(user_id, 0) + 1
-        )
-    
-    if item_id:
-        _analytics_data["item_requests"][item_id] = (
-            _analytics_data["item_requests"].get(item_id, 0) + 1
-        )
-    
-    if not success:
-        _analytics_data["errors"] += 1
-    
-    # Keep only last 1000 response times for memory efficiency
-    if len(_analytics_data["response_times"]) > 1000:
-        _analytics_data["response_times"] = _analytics_data["response_times"][-1000:]

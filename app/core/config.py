@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     
     # Model Configuration
     MODEL_PATH: str = "models/hybrid_recommender_optimized.npz"
-    MAX_RECOMMENDATIONS: int = 50
+    MAX_RECOMMENDATIONS: int = 100
     DEFAULT_RECOMMENDATIONS: int = 10
     PREDICTION_THRESHOLD: float = 0.5
     
@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     ENABLE_CACHING: bool = True
     
     # Performance Settings
-    MAX_BATCH_SIZE: int = 100
+    MAX_BATCH_SIZE: int = 1000
     REQUEST_TIMEOUT: int = 30
     MAX_WORKERS: int = 4
     
