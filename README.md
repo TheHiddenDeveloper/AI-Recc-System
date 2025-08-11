@@ -59,8 +59,13 @@ docker run -d -p 6379:6379 redis:7-alpine
 
 # Or install locally
 # Ubuntu: sudo apt install redis-server
+# To confirm you have installed it, run 
+# redis-cli ping
+# Then:sudo service redis-server start
+
 # macOS: brew install redis
 ```
+
 
 4. **Run the API**:
 ```bash
